@@ -76,9 +76,13 @@
 
 ```mermaid
 flowchart LR
-    Employee["Сотрудник компании"]
-    HRBP["HR-бизнес-партнер"]
-    Admin["Ответственный за базу знаний"]
+    Employee["○<br/>─┼─<br/>│<br/>╱ ╲<br/>Сотрудник компании"]
+    HRBP["○<br/>─┼─<br/>│<br/>╱ ╲<br/>HR-бизнес-партнер"]
+    Admin["○<br/>─┼─<br/>│<br/>╱ ╲<br/>Ответственный за базу знаний"]
+    Assistant["○<br/>─┼─<br/>│<br/>╱ ╲<br/>Интеллектуальный ассистент"]
+
+    classDef actor fill:transparent,stroke:transparent,font-size:14px;
+    class Employee,HRBP,Admin,Assistant actor;
 
     subgraph System["Система поддержки деятельности HR-бизнес-партнера"]
         UC01(["UC-01 [FR-01]<br/>Войти в систему"])
@@ -94,8 +98,6 @@ flowchart LR
         UC11(["UC-11 [FR-11]<br/>Выбрать популярный вопрос"])
     end
 
-    Assistant["Интеллектуальный ассистент"]
-
     Employee --- UC01
     Employee --- UC02
     Employee --- UC08
@@ -108,10 +110,10 @@ flowchart LR
     Admin --- UC01
     Admin --- UC10
 
-    UC03 --- Assistant
-    UC04 --- Assistant
-    UC05 --- Assistant
-    UC06 --- Assistant
+    Assistant --- UC03
+    Assistant --- UC04
+    Assistant --- UC05
+    Assistant --- UC06
 
     UC02 -.->|«include»| UC03
     UC04 -.->|«extend»| UC02
