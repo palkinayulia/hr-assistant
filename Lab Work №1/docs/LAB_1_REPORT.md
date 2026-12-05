@@ -75,52 +75,53 @@
 ### Диаграмма
 
 ```mermaid
-flowchart LR
-    Employee["○<br/>─┼─<br/>│<br/>╱ ╲<br/>Сотрудник компании"]
-    HRBP["○<br/>─┼─<br/>│<br/>╱ ╲<br/>HR-бизнес-партнер"]
-    Admin["○<br/>─┼─<br/>│<br/>╱ ╲<br/>Ответственный за базу знаний"]
-    Assistant["○<br/>─┼─<br/>│<br/>╱ ╲<br/>Интеллектуальный ассистент"]
+usecase-beta
+direction LR
 
-    classDef actor fill:transparent,stroke:transparent,font-size:14px;
-    class Employee,HRBP,Admin,Assistant actor;
+actor Employee("Сотрудник компании")
+actor HRBP("HR-бизнес-партнер")
+actor Admin("Ответственный за базу знаний")
+actor Assistant("Интеллектуальный ассистент")
 
-    subgraph System["Система поддержки деятельности HR-бизнес-партнера"]
-        UC01(["UC-01 [FR-01]<br/>Войти в систему"])
-        UC02(["UC-02 [FR-02]<br/>Задать HR-вопрос"])
-        UC03(["UC-03 [FR-03]<br/>Выполнить поиск в базе знаний"])
-        UC04(["UC-04 [FR-04]<br/>Сформировать ответ"])
-        UC05(["UC-05 [FR-05]<br/>Предоставить ссылки на источники"])
-        UC06(["UC-06 [FR-06]<br/>Передать обращение HR BP"])
-        UC07(["UC-07 [FR-07]<br/>Получить уведомление об обращении"])
-        UC08(["UC-08 [FR-08]<br/>Просмотреть историю диалогов"])
-        UC09(["UC-09 [FR-09]<br/>Оценить полезность ответа"])
-        UC10(["UC-10 [FR-10]<br/>Обновить базу знаний"])
-        UC11(["UC-11 [FR-11]<br/>Выбрать популярный вопрос"])
-    end
+systemBoundary "Система поддержки деятельности HR-бизнес-партнера"
 
-    Employee --- UC01
-    Employee --- UC02
-    Employee --- UC08
-    Employee --- UC09
-    Employee --- UC11
+    UC01("UC-01 [FR-01] Войти в систему")
+    UC02("UC-02 [FR-02] Задать HR-вопрос")
+    UC03("UC-03 [FR-03] Выполнить поиск в базе знаний")
+    UC04("UC-04 [FR-04] Сформировать ответ")
+    UC05("UC-05 [FR-05] Предоставить ссылки на источники")
+    UC06("UC-06 [FR-06] Передать обращение HR BP")
+    UC07("UC-07 [FR-07] Получить уведомление об обращении")
+    UC08("UC-08 [FR-08] Просмотреть историю диалогов")
+    UC09("UC-09 [FR-09] Оценить полезность ответа")
+    UC10("UC-10 [FR-10] Обновить базу знаний")
+    UC11("UC-11 [FR-11] Выбрать популярный вопрос")
 
-    HRBP --- UC01
-    HRBP --- UC07
+end
 
-    Admin --- UC01
-    Admin --- UC10
+Employee -- UC01
+Employee -- UC02
+Employee -- UC08
+Employee -- UC09
+Employee -- UC11
 
-    Assistant --- UC03
-    Assistant --- UC04
-    Assistant --- UC05
-    Assistant --- UC06
+HRBP -- UC01
+HRBP -- UC07
 
-    UC02 -.->|«include»| UC03
-    UC04 -.->|«extend»| UC02
-    UC05 -.->|«extend»| UC04
-    UC06 -.->|«extend»| UC02
-    UC06 -.->|«include»| UC07
-    UC11 -.->|«extend»| UC02
+Admin -- UC01
+Admin -- UC10
+
+Assistant -- UC03
+Assistant -- UC04
+Assistant -- UC05
+Assistant -- UC06
+
+UC02 ..> : include UC03
+UC04 ..> : extend UC02
+UC05 ..> : extend UC04
+UC06 ..> : extend UC02
+UC06 ..> : include UC07
+UC11 ..> : extend UC02
 ```
 
 ### Описание ключевого сценария
