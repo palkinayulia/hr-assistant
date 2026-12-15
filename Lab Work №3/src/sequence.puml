@@ -1,0 +1,130 @@
+@startuml
+title Диаграмма последовательности\nUC-02 [FR-02] Задать HR-вопрос
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+<style>
+participant {
+    Padding 15
+}
+</style>
+skinparam BoxPadding 10
+skinparam maxMessageSize 220
+skinparam shadowing false
+skinparam sequenceArrowColor #555555
+skinparam sequenceParticipantBackgroundColor #85BBE5
+skinparam sequenceParticipantBorderColor #438AC4
+skinparam sequenceLifeLineBorderColor #999999
+
+hide footbox
+autonumber
+
+actor "Сотрудник\nкомпании" as Employee
+participant "Веб-приложение" as Web #438AC4
+
+box "Серверное приложение (Backend API)" #F0F6FC
+
+    participant "API\nController" as API
+    participant "Auth\nService" as Auth
+    participant "Dialog\nService" as Dialog
+    participant "AI Service\nClient" as AIClient
+    participant "Appeal\nService" as Appeal
+    participant "Appeal Domain\nService" as Domain
+    participant "Event\nPublisher" as Event
+    participant "Notification\nService" as Notification
+    participant "Data\nRepository" as Repo
+
+end box
+
+participant "AI Service" as AI #438AC4
+database "PostgreSQL" as DB #438AC4
+
+Employee -> Web: Задать HR-вопрос
+Web -> API: POST /questions(token, question)
+activate API
+
+API -> Auth: authenticate(token)
+Auth -> Repo: find_user(user_id)
+Repo -> DB: SELECT user WHERE id = user_id
+DB --> Repo: user / null
+Repo --> Auth: user / null
+Auth --> API: user / access_denied
+
+alt Доступ разрешен
+
+    API -> Dialog: process_question(user_id, question)
+    activate Dialog
+
+    Dialog -> AIClient: get_answer(question)
+    AIClient -> AI: POST /answer(question)
+    AI --> AIClient: result(answer, sources, is_valid)
+    AIClient --> Dialog: result
+
+    Dialog -> Repo: begin_transaction()
+    Repo -> DB: BEGIN
+    DB --> Repo: transaction_started
+    Repo --> Dialog: transaction_started
+
+    Dialog -> Repo: save_dialog(user_id, question, result)
+    Repo -> DB: INSERT dialog
+    DB --> Repo: dialog_id
+    Repo --> Dialog: dialog_id
+
+    Dialog -> Appeal: handle_result(user_id, dialog_id, result)
+    activate Appeal
+
+    Appeal -> Domain: requires_escalation(result)
+    Domain --> Appeal: boolean
+
+    alt Достоверный ответ получен
+
+        Appeal --> Dialog: escalation_not_required
+
+    else Достоверный ответ отсутствует
+
+        Appeal -> Repo: find_hrbp(user_id)
+        Repo -> DB: SELECT assigned_hrbp
+        DB --> Repo: hrbp_id
+        Repo --> Appeal: hrbp_id
+
+        Appeal -> Repo: save_appeal(dialog_id, hrbp_id)
+        Repo -> DB: INSERT appeal
+        DB --> Repo: appeal_id
+        Repo --> Appeal: appeal_id
+
+        Appeal -> Event: publish(AppealCreated)
+        Event -> Notification: handle_event(appeal_id, hrbp_id)
+
+        Notification -> Repo: save_notification(appeal_id, hrbp_id)
+        Repo -> DB: INSERT notification
+        DB --> Repo: notification_id
+        Repo --> Notification: notification_id
+
+        Notification --> Event: notification_created
+        Event --> Appeal: event_processed
+        Appeal --> Dialog: appeal_id
+
+    end
+
+    deactivate Appeal
+
+    Dialog -> Repo: commit_transaction()
+    Repo -> DB: COMMIT
+    DB --> Repo: committed
+    Repo --> Dialog: transaction_committed
+
+    Dialog --> API: response
+    deactivate Dialog
+
+    API --> Web: HTTP 200 OK (response)
+    Web --> Employee: Ответ со ссылками или сообщение о передаче обращения
+
+else Доступ запрещен
+
+    API --> Web: HTTP 401 Unauthorized
+    Web --> Employee: Необходимо войти в систему
+
+end
+
+deactivate API
+@enduml
