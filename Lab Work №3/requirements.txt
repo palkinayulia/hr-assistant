@@ -7,3 +7,4 @@ httpx
 PyJWT
 pwdlib[argon2]
 pytest
+python-dotenv
