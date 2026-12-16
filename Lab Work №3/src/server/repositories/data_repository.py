@@ -64,26 +64,22 @@ class DataRepository:
         self,
         user_id: int,
         question: str,
-        result: AIResult
+        result: AIResult,
+        requires_escalation: bool
     ) -> tuple[int, int]:
 
         dialog = self._save(
             Dialog(user_id=user_id)
         )
 
-        question_message = self._save(
-            Message(
-                dialog_id=dialog.id,
-                sender_type="employee",
-                content=question
-            )
+        question_message = self.save_message(
+            dialog_id=dialog.id,
+            sender_type="employee",
+            content=question
         )
 
-        if (
-            result.is_valid
-            and result.answer
-            and result.sources
-        ):
+        if not requires_escalation:
+
             answer_message = self.save_message(
                 dialog_id=dialog.id,
                 sender_type="assistant",
