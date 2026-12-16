@@ -51,3 +51,14 @@ class QuestionResponse(BaseModel):
 class AppealCreated(BaseModel):
     appeal_id: int
     hrbp_id: int
+
+# Запрос на аутентификацию
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+# Результат аутентификации
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
