@@ -1,0 +1,132 @@
+@startuml
+
+title ER-диаграмма базы данных интеллектуального HR-ассистента
+
+left to right direction
+
+hide circle
+hide methods
+hide stereotypes
+
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam defaultFontSize 14
+
+skinparam nodesep 80
+skinparam ranksep 100
+
+skinparam classBackgroundColor #EAF3FA
+skinparam classBorderColor #438AC4
+skinparam classArrowColor #666666
+
+entity "users" as users {
+    * id : BIGINT <<PK>>
+    --
+    * full_name : VARCHAR(255)
+    * email : VARCHAR(255) <<UQ>>
+    * password_hash : VARCHAR(255)
+    * role : VARCHAR(30)
+    hrbp_id : BIGINT <<FK>>
+}
+
+entity "dialogs" as dialogs {
+    * id : BIGINT <<PK>>
+    --
+    * user_id : BIGINT <<FK>>
+    * created_at : TIMESTAMPTZ
+}
+
+entity "messages" as messages {
+    * id : BIGINT <<PK>>
+    --
+    * dialog_id : BIGINT <<FK>>
+    * sender_type : VARCHAR(20)
+    * content : TEXT
+    * created_at : TIMESTAMPTZ
+}
+
+entity "appeals" as appeals {
+    * id : BIGINT <<PK>>
+    --
+    * dialog_id : BIGINT <<FK>>
+    * question_message_id : BIGINT <<FK, UQ>>
+    * hrbp_id : BIGINT <<FK>>
+    * status : VARCHAR(30)
+    * created_at : TIMESTAMPTZ
+}
+
+entity "notifications" as notifications {
+    * id : BIGINT <<PK>>
+    --
+    * appeal_id : BIGINT <<FK, UQ>>
+    * recipient_id : BIGINT <<FK>>
+    * content : TEXT
+    * is_read : BOOLEAN
+    * created_at : TIMESTAMPTZ
+}
+
+entity "documents" as documents {
+    * id : BIGINT <<PK>>
+    --
+    * uploaded_by : BIGINT <<FK>>
+    * title : VARCHAR(255)
+    * source_url : TEXT
+    * updated_at : TIMESTAMPTZ
+}
+
+entity "document_chunks" as chunks {
+    * id : BIGINT <<PK>>
+    --
+    * document_id : BIGINT <<FK>>
+    * content : TEXT
+    * embedding : VECTOR
+}
+
+entity "answer_sources" as sources {
+    * message_id : BIGINT <<PK, FK>>
+    * chunk_id : BIGINT <<PK, FK>>
+}
+
+entity "feedback" as feedback {
+    * id : BIGINT <<PK>>
+    --
+    * message_id : BIGINT <<FK, UQ>>
+    * is_helpful : BOOLEAN
+    * created_at : TIMESTAMPTZ
+}
+
+' Связи пользователей
+
+users |o--o{ users : "закрепление HR BP"
+users ||-right-o{ dialogs
+users ||--o{ appeals
+users ||--o{ notifications
+users ||-down-o{ documents
+
+' Связи диалогов и сообщений
+
+dialogs ||-right-|{ messages
+dialogs ||-down-o{ appeals
+
+messages ||--o| appeals
+messages ||-right-o| feedback
+messages ||-down-o{ sources
+
+' Связь обращений и уведомлений
+
+appeals ||-right-|| notifications
+
+' Связи базы знаний
+
+documents ||-right-|{ chunks
+chunks ||-right-o{ sources
+
+legend bottom
+    PK — первичный ключ
+    FK — внешний ключ
+    UQ — уникальное поле
+    ● — обязательное поле (NOT NULL)
+    Поля без маркера допускают NULL
+endlegend
+
+@enduml
