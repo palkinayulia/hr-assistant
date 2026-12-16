@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+sqlalchemy
+psycopg[binary]
+pgvector
+httpx
+PyJWT
+pwdlib[argon2]
+pytest
