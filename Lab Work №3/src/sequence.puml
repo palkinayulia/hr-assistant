@@ -1,16 +1,18 @@
 @startuml
 title Диаграмма последовательности\nUC-02 [FR-02] Задать HR-вопрос
 
-skinparam sequenceMessageAlign center
-skinparam responseMessageBelowArrow true
 <style>
 participant {
-    Padding 15
+    Padding 5
 }
 </style>
-skinparam BoxPadding 10
-skinparam maxMessageSize 220
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam BoxPadding 5
+skinparam maxMessageSize 150
 skinparam shadowing false
+skinparam defaultFontSize 12
 skinparam sequenceArrowColor #555555
 skinparam sequenceParticipantBackgroundColor #85BBE5
 skinparam sequenceParticipantBorderColor #438AC4
@@ -20,7 +22,7 @@ hide footbox
 autonumber
 
 actor "Сотрудник\nкомпании" as Employee
-participant "Веб-приложение" as Web #438AC4
+participant "Веб-приложение\n(Swagger UI в ЛР №3)" as Web #438AC4
 
 box "Серверное приложение (Backend API)" #F0F6FC
 
@@ -28,8 +30,8 @@ box "Серверное приложение (Backend API)" #F0F6FC
     participant "Auth\nService" as Auth
     participant "Dialog\nService" as Dialog
     participant "AI Service\nClient" as AIClient
-    participant "Appeal\nService" as Appeal
     participant "Appeal Domain\nService" as Domain
+    participant "Appeal\nService" as Appeal
     participant "Event\nPublisher" as Event
     participant "Notification\nService" as Notification
     participant "Data\nRepository" as Repo
@@ -43,86 +45,139 @@ Employee -> Web: Задать HR-вопрос
 Web -> API: POST /questions(token, question)
 activate API
 
-API -> Auth: authenticate(token)
-Auth -> Repo: find_user(user_id)
-Repo -> DB: SELECT user WHERE id = user_id
-DB --> Repo: user / null
-Repo --> Auth: user / null
-Auth --> API: user / access_denied
+opt Токен предоставлен
 
-alt Доступ разрешен
+    API -> Auth: authenticate(token)
+    Auth -> Repo: find_user(user_id)
+    Repo -> DB: SELECT user WHERE id = user_id
+    DB --> Repo: user / null
+    Repo --> Auth: user / null
+    Auth --> API: user / null
+
+end
+
+alt Токен отсутствует или недействителен
+
+    API --> Web: HTTP 401 Unauthorized
+    Web --> Employee: Необходимо войти в систему
+
+else Роль пользователя не employee
+
+    API --> Web: HTTP 403 Forbidden
+    Web --> Employee: Недостаточно прав доступа
+
+else Доступ разрешен
 
     API -> Dialog: process_question(user_id, question)
     activate Dialog
 
     Dialog -> AIClient: get_answer(question)
-    AIClient -> AI: POST /answer(question)
-    AI --> AIClient: result(answer, sources, is_valid)
-    AIClient --> Dialog: result
+
+    alt Используется HttpAIClient
+
+        AIClient -> AI: POST /answer(question)
+        AI --> AIClient: AIResult
+
+    else Используется MockAIClient
+
+        AIClient -> AIClient: Формирование тестового AIResult
+
+    end
+
+    AIClient --> Dialog: result(answer, sources, is_valid)
+
+    Dialog -> Domain: requires_escalation(result)
+    Domain --> Dialog: requires_escalation
 
     Dialog -> Repo: begin_transaction()
-    Repo -> DB: BEGIN
-    DB --> Repo: transaction_started
-    Repo --> Dialog: transaction_started
+    Repo --> Dialog: transaction_ready
 
-    Dialog -> Repo: save_dialog(user_id, question, result)
+    note over Repo, DB
+        Используется текущая транзакция
+        или создается новая
+    end note
+
+    Dialog -> Repo: save_dialog(user_id, question,\nresult, requires_escalation)
+
     Repo -> DB: INSERT dialog
     DB --> Repo: dialog_id
-    Repo --> Dialog: dialog_id
 
-    Dialog -> Appeal: handle_result(user_id, dialog_id, result)
-    activate Appeal
+    Repo -> DB: INSERT question_message
+    DB --> Repo: question_message_id
 
-    Appeal -> Domain: requires_escalation(result)
-    Domain --> Appeal: boolean
+    opt Достоверный ответ получен
 
-    alt Достоверный ответ получен
+        Repo -> DB: INSERT answer_message
+        DB --> Repo: answer_message_id
 
-        Appeal --> Dialog: escalation_not_required
+        Repo -> DB: INSERT answer_sources
+        DB --> Repo: sources_saved
 
-    else Достоверный ответ отсутствует
+    end
+
+    Repo --> Dialog: dialog_id, question_message_id
+
+    Dialog -> Appeal: handle_result(user_id, dialog_id,\nquestion_message_id, requires_escalation)
+
+    alt Эскалация не требуется
+
+        Appeal --> Dialog: None
+
+    else Требуется эскалация
 
         Appeal -> Repo: find_hrbp(user_id)
         Repo -> DB: SELECT assigned_hrbp
         DB --> Repo: hrbp_id
         Repo --> Appeal: hrbp_id
 
-        Appeal -> Repo: save_appeal(dialog_id, hrbp_id)
+        Appeal -> Repo: save_appeal(dialog_id,\nquestion_message_id, hrbp_id)
+
         Repo -> DB: INSERT appeal
         DB --> Repo: appeal_id
         Repo --> Appeal: appeal_id
 
         Appeal -> Event: publish(AppealCreated)
-        Event -> Notification: handle_event(appeal_id, hrbp_id)
 
-        Notification -> Repo: save_notification(appeal_id, hrbp_id)
+        Event -> Notification: handle_event(event)
+
+        Notification -> Repo: save_notification(appeal_id,\nhrbp_id, content)
+
         Repo -> DB: INSERT notification
         DB --> Repo: notification_id
         Repo --> Notification: notification_id
 
-        Notification --> Event: notification_created
-        Event --> Appeal: event_processed
+        Notification --> Event: void
+        Event --> Appeal: void
         Appeal --> Dialog: appeal_id
 
     end
 
-    deactivate Appeal
+    alt Требуется эскалация
+
+        Dialog -> Repo: save_message(dialog_id,\nassistant, ESCALATION_MESSAGE)
+
+        Repo -> DB: INSERT message
+        DB --> Repo: message_id
+        Repo --> Dialog: message
+
+        Dialog -> Dialog: QuestionResponse(status=escalated)
+
+    else Эскалация не требуется
+
+        Dialog -> Dialog: QuestionResponse(status=answered)
+
+    end
 
     Dialog -> Repo: commit_transaction()
     Repo -> DB: COMMIT
     DB --> Repo: committed
-    Repo --> Dialog: transaction_committed
+    Repo --> Dialog: void
 
-    Dialog --> API: response
+    Dialog --> API: QuestionResponse
     deactivate Dialog
 
-    API --> Web: HTTP 200 OK (response)
-    Web --> Employee: Ответ со ссылками или сообщение о передаче обращения
-
-else Доступ запрещен
-
-    API --> Web: HTTP 401 Unauthorized
-    Web --> Employee: Необходимо войти в систему
+    API --> Web: HTTP 200 OK
+    Web --> Employee: Ответ со ссылками или сообщение об эскалации
 
 end
 
