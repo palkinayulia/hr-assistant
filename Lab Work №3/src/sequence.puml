@@ -1,0 +1,185 @@
+@startuml
+title Диаграмма последовательности\nUC-02 [FR-02] Задать HR-вопрос
+
+<style>
+participant {
+    Padding 5
+}
+</style>
+
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam BoxPadding 5
+skinparam maxMessageSize 150
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam sequenceArrowColor #555555
+skinparam sequenceParticipantBackgroundColor #85BBE5
+skinparam sequenceParticipantBorderColor #438AC4
+skinparam sequenceLifeLineBorderColor #999999
+
+hide footbox
+autonumber
+
+actor "Сотрудник\nкомпании" as Employee
+participant "Веб-приложение\n(Swagger UI в ЛР №3)" as Web #438AC4
+
+box "Серверное приложение (Backend API)" #F0F6FC
+
+    participant "API\nController" as API
+    participant "Auth\nService" as Auth
+    participant "Dialog\nService" as Dialog
+    participant "AI Service\nClient" as AIClient
+    participant "Appeal Domain\nService" as Domain
+    participant "Appeal\nService" as Appeal
+    participant "Event\nPublisher" as Event
+    participant "Notification\nService" as Notification
+    participant "Data\nRepository" as Repo
+
+end box
+
+participant "AI Service" as AI #438AC4
+database "PostgreSQL" as DB #438AC4
+
+Employee -> Web: Задать HR-вопрос
+Web -> API: POST /questions(token, question)
+activate API
+
+opt Токен предоставлен
+
+    API -> Auth: authenticate(token)
+    Auth -> Repo: find_user(user_id)
+    Repo -> DB: SELECT user WHERE id = user_id
+    DB --> Repo: user / null
+    Repo --> Auth: user / null
+    Auth --> API: user / null
+
+end
+
+alt Токен отсутствует или недействителен
+
+    API --> Web: HTTP 401 Unauthorized
+    Web --> Employee: Необходимо войти в систему
+
+else Роль пользователя не employee
+
+    API --> Web: HTTP 403 Forbidden
+    Web --> Employee: Недостаточно прав доступа
+
+else Доступ разрешен
+
+    API -> Dialog: process_question(user_id, question)
+    activate Dialog
+
+    Dialog -> AIClient: get_answer(question)
+
+    alt Используется HttpAIClient
+
+        AIClient -> AI: POST /answer(question)
+        AI --> AIClient: AIResult
+
+    else Используется MockAIClient
+
+        AIClient -> AIClient: Формирование тестового AIResult
+
+    end
+
+    AIClient --> Dialog: result(answer, sources, is_valid)
+
+    Dialog -> Domain: requires_escalation(result)
+    Domain --> Dialog: requires_escalation
+
+    Dialog -> Repo: begin_transaction()
+    Repo --> Dialog: transaction_ready
+
+    note over Repo, DB
+        Используется текущая транзакция
+        или создается новая
+    end note
+
+    Dialog -> Repo: save_dialog(user_id, question,\nresult, requires_escalation)
+
+    Repo -> DB: INSERT dialog
+    DB --> Repo: dialog_id
+
+    Repo -> DB: INSERT question_message
+    DB --> Repo: question_message_id
+
+    opt Достоверный ответ получен
+
+        Repo -> DB: INSERT answer_message
+        DB --> Repo: answer_message_id
+
+        Repo -> DB: INSERT answer_sources
+        DB --> Repo: sources_saved
+
+    end
+
+    Repo --> Dialog: dialog_id, question_message_id
+
+    Dialog -> Appeal: handle_result(user_id, dialog_id,\nquestion_message_id, requires_escalation)
+
+    alt Эскалация не требуется
+
+        Appeal --> Dialog: None
+
+    else Требуется эскалация
+
+        Appeal -> Repo: find_hrbp(user_id)
+        Repo -> DB: SELECT assigned_hrbp
+        DB --> Repo: hrbp_id
+        Repo --> Appeal: hrbp_id
+
+        Appeal -> Repo: save_appeal(dialog_id,\nquestion_message_id, hrbp_id)
+
+        Repo -> DB: INSERT appeal
+        DB --> Repo: appeal_id
+        Repo --> Appeal: appeal_id
+
+        Appeal -> Event: publish(AppealCreated)
+
+        Event -> Notification: handle_event(event)
+
+        Notification -> Repo: save_notification(appeal_id,\nhrbp_id, content)
+
+        Repo -> DB: INSERT notification
+        DB --> Repo: notification_id
+        Repo --> Notification: notification_id
+
+        Notification --> Event: void
+        Event --> Appeal: void
+        Appeal --> Dialog: appeal_id
+
+    end
+
+    alt Требуется эскалация
+
+        Dialog -> Repo: save_message(dialog_id,\nassistant, ESCALATION_MESSAGE)
+
+        Repo -> DB: INSERT message
+        DB --> Repo: message_id
+        Repo --> Dialog: message
+
+        Dialog -> Dialog: QuestionResponse(status=escalated)
+
+    else Эскалация не требуется
+
+        Dialog -> Dialog: QuestionResponse(status=answered)
+
+    end
+
+    Dialog -> Repo: commit_transaction()
+    Repo -> DB: COMMIT
+    DB --> Repo: committed
+    Repo --> Dialog: void
+
+    Dialog --> API: QuestionResponse
+    deactivate Dialog
+
+    API --> Web: HTTP 200 OK
+    Web --> Employee: Ответ со ссылками или сообщение об эскалации
+
+end
+
+deactivate API
+@enduml
